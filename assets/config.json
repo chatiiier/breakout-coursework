@@ -1,0 +1,26 @@
+{
+  "screenWidth": 800,
+  "screenHeight": 600,
+  "targetFPS": 60,
+
+  "ballStartX": 400.0,
+  "ballStartY": 530.0,
+  "ballRadius": 10.0,
+
+  "paddleX": 340.0,
+  "paddleY": 550.0,
+  "paddleWidth": 120.0,
+  "paddleHeight": 15.0,
+
+  "brickRows": 5,
+  "brickCols": 8,
+  "brickStartX": 50,
+  "brickStartY": 80,
+  "brickWidth": 85,
+  "brickHeight": 25,
+  "brickSpacingX": 95,
+  "brickSpacingY": 35,
+
+  "initialLives": 3,
+  "baseScorePerBrick": 10
+}

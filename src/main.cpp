@@ -1,4 +1,4 @@
-#include "raylib.h"
+/*#include "raylib.h"
 #include "Ball.h"
 #include "Paddle.h"
 #include "Brick.h"
@@ -194,5 +194,13 @@ int main() {
         EndDrawing();
     }
     CloseWindow();
+    return 0;
+}
+*/
+#include "Game.h"
+
+int main() {
+    Game game;
+    game.Run();
     return 0;
 }

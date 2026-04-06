@@ -4,6 +4,8 @@ project(Breakout)
 set(CMAKE_CXX_STANDARD 17)
 
 include_directories(${CMAKE_SOURCE_DIR}/raylib-5.0/src)
+include_directories(${CMAKE_SOURCE_DIR}/include)
+include_directories(${CMAKE_SOURCE_DIR}/src)
 link_directories(${CMAKE_SOURCE_DIR}/raylib-5.0/build/raylib)
 
 add_executable(breakout_week2 
@@ -11,6 +13,8 @@ add_executable(breakout_week2
     src/Ball.cpp 
     src/Paddle.cpp 
     src/Brick.cpp
+    src/Game.cpp
+    src/Config.cpp
 )
 
 target_link_libraries(breakout_week2 raylib m pthread dl rt X11)
