@@ -5,6 +5,8 @@
 #include "Paddle.h"
 #include "Brick.h"
 #include "Config.h"
+#include "PowerUp.h"
+
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
@@ -61,6 +63,12 @@ private:
     void DrawChineseTextCentered(const char* text, int y, int fontSize, Color color);
     int CalculateScore(int baseScore, float gameTime);
 
+    void SpawnPowerUpAt(Vector2 position);
+    void UpdatePowerUps(float deltaTime);
+    void DrawPowerUps() const;
+    void ActivatePowerUp(PowerUpType type);
+    void UpdatePowerUpEffects(float deltaTime);
+
 private:
     Config config;
 
@@ -75,6 +83,8 @@ private:
     Ball ball;
     Paddle paddle;
     std::vector<Brick> bricks;
+    std::vector<PowerUp> powerUps;
+
     Color brickColors[5];
 
     int score;
@@ -86,4 +96,10 @@ private:
     bool showLeaderboard;
 
     float gameTime;
+
+    bool expandPaddleActive;
+    float expandPaddleTimer;
+    float expandPaddleDuration;
+    float normalPaddleWidth;
+    float expandedPaddleWidth;
 };

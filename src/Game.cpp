@@ -1,4 +1,5 @@
 #include "Game.h"
+#include <algorithm>
 
 Leaderboard::Leaderboard(const char* file) : count(0), filename(file) {
     Load();
@@ -78,7 +79,12 @@ Game::Game()
       playerRank(0),
       state(GameState::Ready),
       showLeaderboard(false),
-      gameTime(0.0f) {
+      gameTime(0.0f),
+      expandPaddleActive(false),
+      expandPaddleTimer(0.0f),
+      expandPaddleDuration(8.0f),
+      normalPaddleWidth(120.0f),
+      expandedPaddleWidth(180.0f) {
     brickColors[0] = RED;
     brickColors[1] = ORANGE;
     brickColors[2] = YELLOW;
@@ -93,7 +99,7 @@ Game::~Game() {
 }
 
 void Game::InitChineseFont() {
-    const char* text = "分数生命暂停继续重新开始游戏结束胜利排行榜第名按P暂停按R重新开始时间倍率落地惩罚恭喜进入空格发射等待";
+    const char* text = "分数生命暂停继续重新开始游戏结束胜利排行榜第名按P暂停按R重新开始时间倍率落地惩罚恭喜进入空格发射等待道具加长挡板剩余";
     int codepointCount = 0;
     int* codepoints = LoadCodepoints(text, &codepointCount);
 
@@ -141,8 +147,66 @@ int Game::CalculateScore(int baseScore, float gameTime) {
     return (int)(baseScore * multiplier);
 }
 
+void Game::SpawnPowerUpAt(Vector2 position) {
+    powerUps.emplace_back(PowerUpType::ExpandPaddle, position);
+}
+
+void Game::ActivatePowerUp(PowerUpType type) {
+    switch (type) {
+        case PowerUpType::ExpandPaddle:
+            paddle.SetWidth(expandedPaddleWidth);
+            expandPaddleActive = true;
+            expandPaddleTimer = expandPaddleDuration;
+            score += 50;
+            break;
+
+        case PowerUpType::SlowBall:
+            score += 30;
+            break;
+
+        case PowerUpType::MultiBall:
+            score += 40;
+            break;
+    }
+}
+
+void Game::UpdatePowerUpEffects(float deltaTime) {
+    if (expandPaddleActive) {
+        expandPaddleTimer -= deltaTime;
+        if (expandPaddleTimer <= 0.0f) {
+            expandPaddleActive = false;
+            expandPaddleTimer = 0.0f;
+            paddle.SetWidth(normalPaddleWidth);
+        }
+    }
+}
+
+void Game::UpdatePowerUps(float deltaTime) {
+    for (auto& powerUp : powerUps) {
+        powerUp.Update(deltaTime);
+
+        if (powerUp.IsActive() && CheckCollisionRecs(powerUp.GetRect(), paddle.GetRect())) {
+            ActivatePowerUp(powerUp.GetType());
+            powerUp.Collect();
+        }
+    }
+
+    powerUps.erase(
+        std::remove_if(powerUps.begin(), powerUps.end(),
+            [this](const PowerUp& powerUp) {
+                return powerUp.IsOffScreen(screenHeight) || !powerUp.IsActive();
+            }),
+        powerUps.end()
+    );
+}
+
+void Game::DrawPowerUps() const {
+    for (const auto& powerUp : powerUps) {
+        powerUp.Draw();
+    }
+}
+
 void Game::ResetGame() {
-    ball.ResetToPaddle(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().y);
     score = 0;
     lives = config.initialLives;
     state = GameState::Ready;
@@ -150,7 +214,15 @@ void Game::ResetGame() {
     gameTime = 0.0f;
     playerRank = 0;
 
+    expandPaddleActive = false;
+    expandPaddleTimer = 0.0f;
+    paddle.SetWidth(normalPaddleWidth);
+
+    ball.ResetToPaddle(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().y);
+
+    powerUps.clear();
     bricks.clear();
+
     for (int row = 0; row < config.brickRows; row++) {
         for (int col = 0; col < config.brickCols; col++) {
             bricks.emplace_back(
@@ -162,10 +234,12 @@ void Game::ResetGame() {
             );
         }
     }
+
     winCount = (int)bricks.size();
 }
 
 void Game::Init() {
+    srand((unsigned)time(nullptr));
     LoadConfig("assets/config.json", config);
 
     screenWidth = config.screenWidth;
@@ -175,6 +249,11 @@ void Game::Init() {
     InitWindow(screenWidth, screenHeight, "Breakout - Enhanced Edition");
     SetTargetFPS(config.targetFPS);
     InitChineseFont();
+
+    paddle.SetScreenWidth(screenWidth);
+    normalPaddleWidth = paddle.GetRect().width;
+    expandedPaddleWidth = normalPaddleWidth * 1.5f;
+
     ResetGame();
 }
 
@@ -194,6 +273,9 @@ void Game::Update() {
 
             ball.ResetToPaddle(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().y);
 
+            UpdatePowerUps(GetFrameTime());
+            UpdatePowerUpEffects(GetFrameTime());
+
             if (IsKeyPressed(KEY_SPACE)) {
                 ball.Launch(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().width);
                 state = GameState::Playing;
@@ -206,7 +288,11 @@ void Game::Update() {
                 break;
             }
 
-            gameTime += GetFrameTime();
+            float deltaTime = GetFrameTime();
+            gameTime += deltaTime;
+
+            UpdatePowerUps(deltaTime);
+            UpdatePowerUpEffects(deltaTime);
 
             float currentSpeed = (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) ? 28.0f : 18.0f;
 
@@ -220,9 +306,20 @@ void Game::Update() {
 
             for (auto& brick : bricks) {
                 if (brick.IsActive() && ball.CheckBrickCollision(brick.GetRect())) {
+                    Rectangle brickRect = brick.GetRect();
+
                     brick.SetActive(false);
                     score += CalculateScore(config.baseScorePerBrick, gameTime);
                     winCount--;
+
+                    if (rand() % 100 < 30) {
+                        Vector2 spawnPos = {
+                            brickRect.x + brickRect.width / 2.0f - 12.0f,
+                            brickRect.y + brickRect.height / 2.0f - 12.0f
+                        };
+                        SpawnPowerUpAt(spawnPos);
+                    }
+
                     break;
                 }
             }
@@ -278,6 +375,7 @@ void Game::Draw() {
     for (auto& brick : bricks) brick.Draw();
     paddle.Draw();
     ball.Draw();
+    DrawPowerUps();
 
     DrawChineseText("分数:", 20, 8, 24, WHITE);
     DrawText(TextFormat("%d", score), 80, 10, 24, YELLOW);
@@ -291,6 +389,11 @@ void Game::Draw() {
     float currentMultiplier = 5.0f - gameTime * 0.05f;
     if (currentMultiplier < 1.0f) currentMultiplier = 1.0f;
     DrawText(TextFormat("x%.1f", currentMultiplier), 140, 37, 20, currentMultiplier > 2.0f ? GREEN : Fade(WHITE, 0.5f));
+
+    if (expandPaddleActive) {
+        DrawChineseText("加长挡板:", 240, 35, 20, GREEN);
+        DrawText(TextFormat("%.1f秒", expandPaddleTimer), 345, 37, 20, GREEN);
+    }
 
     if (state == GameState::Ready) {
         DrawChineseTextCentered("按空格发射", 55, 20, YELLOW);

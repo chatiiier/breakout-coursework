@@ -1,18 +1,21 @@
-#ifndef PADDLE_H
-#define PADDLE_H
+#pragma once
+
 #include "raylib.h"
 
 class Paddle {
 private:
     Rectangle rect;
-    float screenWidth;
+    int screenWidth;
 
 public:
     Paddle(float x, float y, float width, float height);
+
     void MoveLeft(float speed);
     void MoveRight(float speed);
-    void Draw();
-    Rectangle GetRect() { return rect; }
-};
+    void Draw() const;
 
-#endif
+    Rectangle GetRect() const;
+    void SetWidth(float width);
+    float GetWidth() const;
+    void SetScreenWidth(int width);
+};
