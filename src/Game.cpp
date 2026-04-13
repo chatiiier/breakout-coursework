@@ -125,11 +125,17 @@ Game::Game()
       slowBallTimer(0.0f),
       slowBallDuration(8.0f),
       slowBallFactor(0.65f) {
-    brickColors[0] = RED;
-    brickColors[1] = ORANGE;
-    brickColors[2] = YELLOW;
-    brickColors[3] = GREEN;
-    brickColors[4] = BLUE;
+    // 美观的渐变色方案 - 从暖色到冷色的和谐过渡
+    // 第1行 (顶部) - 珊瑚红/玫瑰色
+    brickColors[0] = Color{255, 107, 107, 255};   // 珊瑚红
+    // 第2行 - 暖橙色
+    brickColors[1] = Color{255, 159, 67, 255};    // 柔和橙
+    // 第3行 - 金黄色
+    brickColors[2] = Color{255, 203, 71, 255};    // 暖金黄
+    // 第4行 - 薄荷绿
+    brickColors[3] = Color{72, 219, 151, 255};    // 清新薄荷绿
+    // 第5行 - 天蓝色
+    brickColors[4] = Color{77, 171, 247, 255};    // 柔和天蓝
 
     Init();
 }
