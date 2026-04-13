@@ -6,6 +6,7 @@
 #include "Brick.h"
 #include "Config.h"
 #include "PowerUp.h"
+#include "ParticleSystem.h"
 
 #include <vector>
 #include <cstdio>
@@ -68,6 +69,7 @@ private:
     void DrawPowerUps() const;
     void ActivatePowerUp(PowerUpType type);
     void UpdatePowerUpEffects(float deltaTime);
+    void UpdateBallWithWorld(Ball& currentBall);
 
 private:
     Config config;
@@ -81,9 +83,13 @@ private:
     Leaderboard leaderboard;
 
     Ball ball;
+    std::vector<Ball> extraBalls;
     Paddle paddle;
     std::vector<Brick> bricks;
     std::vector<PowerUp> powerUps;
+
+    ParticleSystem particleSystem;
+    float glowSpawnAccumulator;
 
     Color brickColors[5];
 
@@ -102,4 +108,9 @@ private:
     float expandPaddleDuration;
     float normalPaddleWidth;
     float expandedPaddleWidth;
+
+    bool slowBallActive;
+    float slowBallTimer;
+    float slowBallDuration;
+    float slowBallFactor;
 };

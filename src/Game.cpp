@@ -1,5 +1,40 @@
 #include "Game.h"
 #include <algorithm>
+#include <cmath>
+
+namespace {
+    constexpr float kPi = 3.1415926f;
+
+    float VecLength(Vector2 v) {
+        return std::sqrt(v.x * v.x + v.y * v.y);
+    }
+
+    Vector2 ScaleVector(Vector2 v, float factor) {
+        return { v.x * factor, v.y * factor };
+    }
+
+    Vector2 RotateVector(Vector2 v, float degrees) {
+        float rad = degrees * kPi / 180.0f;
+        float c = std::cos(rad);
+        float s = std::sin(rad);
+        return {
+            v.x * c - v.y * s,
+            v.x * s + v.y * c
+        };
+    }
+
+    Color GetPowerUpColor(PowerUpType type) {
+        switch (type) {
+            case PowerUpType::ExpandPaddle:
+                return GREEN;
+            case PowerUpType::SlowBall:
+                return SKYBLUE;
+            case PowerUpType::MultiBall:
+                return ORANGE;
+        }
+        return WHITE;
+    }
+}
 
 Leaderboard::Leaderboard(const char* file) : count(0), filename(file) {
     Load();
@@ -73,6 +108,7 @@ Game::Game()
       leaderboard("scores.txt"),
       ball({400.0f, 530.0f}, {0.0f, 0.0f}, 10.0f),
       paddle(340.0f, 550.0f, 120.0f, 15.0f),
+      glowSpawnAccumulator(0.0f),
       score(0),
       lives(3),
       winCount(0),
@@ -84,7 +120,11 @@ Game::Game()
       expandPaddleTimer(0.0f),
       expandPaddleDuration(8.0f),
       normalPaddleWidth(120.0f),
-      expandedPaddleWidth(180.0f) {
+      expandedPaddleWidth(180.0f),
+      slowBallActive(false),
+      slowBallTimer(0.0f),
+      slowBallDuration(8.0f),
+      slowBallFactor(0.65f) {
     brickColors[0] = RED;
     brickColors[1] = ORANGE;
     brickColors[2] = YELLOW;
@@ -99,7 +139,7 @@ Game::~Game() {
 }
 
 void Game::InitChineseFont() {
-    const char* text = "分数生命暂停继续重新开始游戏结束胜利排行榜第名按P暂停按R重新开始时间倍率落地惩罚恭喜进入空格发射等待道具加长挡板剩余";
+    const char* text = "分数生命暂停继续重新开始游戏结束胜利排行榜第名按P暂停按R重新开始时间倍率落地惩罚恭喜进入空格发射等待道具加长挡板减速球多球剩余粒子光晕";
     int codepointCount = 0;
     int* codepoints = LoadCodepoints(text, &codepointCount);
 
@@ -148,7 +188,8 @@ int Game::CalculateScore(int baseScore, float gameTime) {
 }
 
 void Game::SpawnPowerUpAt(Vector2 position) {
-    powerUps.emplace_back(PowerUpType::ExpandPaddle, position);
+    PowerUpType type = static_cast<PowerUpType>(rand() % 3);
+    powerUps.emplace_back(type, position);
 }
 
 void Game::ActivatePowerUp(PowerUpType type) {
@@ -161,12 +202,59 @@ void Game::ActivatePowerUp(PowerUpType type) {
             break;
 
         case PowerUpType::SlowBall:
+            if (!slowBallActive) {
+                if (ball.IsLaunched()) {
+                    ball.SetSpeed(ScaleVector(ball.GetSpeed(), slowBallFactor));
+                }
+                for (auto& extraBall : extraBalls) {
+                    if (extraBall.IsLaunched()) {
+                        extraBall.SetSpeed(ScaleVector(extraBall.GetSpeed(), slowBallFactor));
+                    }
+                }
+            }
+            slowBallActive = true;
+            slowBallTimer = slowBallDuration;
             score += 30;
             break;
 
-        case PowerUpType::MultiBall:
+        case PowerUpType::MultiBall: {
             score += 40;
+
+            int totalBalls = (ball.IsLaunched() ? 1 : 0) + (int)extraBalls.size();
+            if (totalBalls >= 3) {
+                break;
+            }
+
+            Ball* sourceBall = nullptr;
+            if (ball.IsLaunched()) {
+                sourceBall = &ball;
+            } else if (!extraBalls.empty()) {
+                sourceBall = &extraBalls.front();
+            }
+
+            if (!sourceBall) {
+                break;
+            }
+
+            Vector2 sourcePos = sourceBall->GetPosition();
+            Vector2 baseSpeed = sourceBall->GetSpeed();
+
+            if (VecLength(baseSpeed) < 0.01f) {
+                break;
+            }
+
+            int ballsToAdd = std::min(2, 3 - totalBalls);
+            float spreadAngles[2] = {-18.0f, 18.0f};
+
+            for (int i = 0; i < ballsToAdd; i++) {
+                Vector2 newSpeed = RotateVector(baseSpeed, spreadAngles[i]);
+                Ball newBall(sourcePos, newSpeed, sourceBall->GetRadius());
+                newBall.Reset(sourcePos, newSpeed);
+                newBall.SetLaunched(true);
+                extraBalls.push_back(newBall);
+            }
             break;
+        }
     }
 }
 
@@ -179,11 +267,40 @@ void Game::UpdatePowerUpEffects(float deltaTime) {
             paddle.SetWidth(normalPaddleWidth);
         }
     }
+
+    if (slowBallActive) {
+        slowBallTimer -= deltaTime;
+        if (slowBallTimer <= 0.0f) {
+            slowBallActive = false;
+            slowBallTimer = 0.0f;
+
+            if (ball.IsLaunched()) {
+                ball.SetSpeed(ScaleVector(ball.GetSpeed(), 1.0f / slowBallFactor));
+            }
+            for (auto& extraBall : extraBalls) {
+                if (extraBall.IsLaunched()) {
+                    extraBall.SetSpeed(ScaleVector(extraBall.GetSpeed(), 1.0f / slowBallFactor));
+                }
+            }
+        }
+    }
 }
 
 void Game::UpdatePowerUps(float deltaTime) {
+    glowSpawnAccumulator += deltaTime;
+    bool emitGlow = false;
+
+    if (glowSpawnAccumulator >= 0.05f) {
+        glowSpawnAccumulator = 0.0f;
+        emitGlow = true;
+    }
+
     for (auto& powerUp : powerUps) {
         powerUp.Update(deltaTime);
+
+        if (powerUp.IsActive() && emitGlow) {
+            particleSystem.EmitPowerUpGlow(powerUp.GetRect(), GetPowerUpColor(powerUp.GetType()));
+        }
 
         if (powerUp.IsActive() && CheckCollisionRecs(powerUp.GetRect(), paddle.GetRect())) {
             ActivatePowerUp(powerUp.GetType());
@@ -206,6 +323,37 @@ void Game::DrawPowerUps() const {
     }
 }
 
+void Game::UpdateBallWithWorld(Ball& currentBall) {
+    if (!currentBall.IsLaunched()) return;
+
+    currentBall.ApplyGravity();
+    currentBall.Move();
+    currentBall.BounceEdge(screenWidth, screenHeight);
+    currentBall.BouncePaddle(paddle.GetRect());
+
+    for (auto& brick : bricks) {
+        if (brick.IsActive() && currentBall.CheckBrickCollision(brick.GetRect())) {
+            Rectangle brickRect = brick.GetRect();
+
+            particleSystem.EmitBrickBreak(brickRect, GOLD);
+
+            brick.SetActive(false);
+            score += CalculateScore(config.baseScorePerBrick, gameTime);
+            winCount--;
+
+            if (rand() % 100 < 30) {
+                Vector2 spawnPos = {
+                    brickRect.x + brickRect.width / 2.0f - 12.0f,
+                    brickRect.y + brickRect.height / 2.0f - 12.0f
+                };
+                SpawnPowerUpAt(spawnPos);
+            }
+
+            break;
+        }
+    }
+}
+
 void Game::ResetGame() {
     score = 0;
     lives = config.initialLives;
@@ -218,9 +366,14 @@ void Game::ResetGame() {
     expandPaddleTimer = 0.0f;
     paddle.SetWidth(normalPaddleWidth);
 
-    ball.ResetToPaddle(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().y);
+    slowBallActive = false;
+    slowBallTimer = 0.0f;
 
+    ball.ResetToPaddle(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().y);
+    extraBalls.clear();
     powerUps.clear();
+    particleSystem.Clear();
+    glowSpawnAccumulator = 0.0f;
     bricks.clear();
 
     for (int row = 0; row < config.brickRows; row++) {
@@ -251,7 +404,7 @@ void Game::Init() {
     InitChineseFont();
 
     paddle.SetScreenWidth(screenWidth);
-    normalPaddleWidth = paddle.GetRect().width;
+    normalPaddleWidth = paddle.GetWidth();
     expandedPaddleWidth = normalPaddleWidth * 1.5f;
 
     ResetGame();
@@ -275,9 +428,13 @@ void Game::Update() {
 
             UpdatePowerUps(GetFrameTime());
             UpdatePowerUpEffects(GetFrameTime());
+            particleSystem.Update(GetFrameTime());
 
             if (IsKeyPressed(KEY_SPACE)) {
                 ball.Launch(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().width);
+                if (slowBallActive) {
+                    ball.SetSpeed(ScaleVector(ball.GetSpeed(), slowBallFactor));
+                }
                 state = GameState::Playing;
             }
             break;
@@ -293,36 +450,29 @@ void Game::Update() {
 
             UpdatePowerUps(deltaTime);
             UpdatePowerUpEffects(deltaTime);
+            particleSystem.Update(deltaTime);
 
             float currentSpeed = (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) ? 28.0f : 18.0f;
 
             if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)) paddle.MoveLeft(currentSpeed);
             if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) paddle.MoveRight(currentSpeed);
 
-            ball.ApplyGravity();
-            ball.Move();
-            ball.BounceEdge(screenWidth, screenHeight);
-            ball.BouncePaddle(paddle.GetRect());
-
-            for (auto& brick : bricks) {
-                if (brick.IsActive() && ball.CheckBrickCollision(brick.GetRect())) {
-                    Rectangle brickRect = brick.GetRect();
-
-                    brick.SetActive(false);
-                    score += CalculateScore(config.baseScorePerBrick, gameTime);
-                    winCount--;
-
-                    if (rand() % 100 < 30) {
-                        Vector2 spawnPos = {
-                            brickRect.x + brickRect.width / 2.0f - 12.0f,
-                            brickRect.y + brickRect.height / 2.0f - 12.0f
-                        };
-                        SpawnPowerUpAt(spawnPos);
-                    }
-
-                    break;
-                }
+            UpdateBallWithWorld(ball);
+            for (auto& extraBall : extraBalls) {
+                UpdateBallWithWorld(extraBall);
             }
+
+            if (ball.IsLaunched() && ball.GetPosition().y > screenHeight + 50) {
+                ball.SetLaunched(false);
+            }
+
+            extraBalls.erase(
+                std::remove_if(extraBalls.begin(), extraBalls.end(),
+                    [this](Ball& extraBall) {
+                        return !extraBall.IsLaunched() || extraBall.GetPosition().y > screenHeight + 50;
+                    }),
+                extraBalls.end()
+            );
 
             if (winCount <= 0) {
                 state = GameState::Victory;
@@ -332,7 +482,7 @@ void Game::Update() {
                 break;
             }
 
-            if (ball.GetPosition().y > screenHeight + 50) {
+            if (!ball.IsLaunched() && extraBalls.empty()) {
                 lives--;
                 score -= 50;
                 if (score < 0) score = 0;
@@ -344,6 +494,7 @@ void Game::Update() {
                     }
                 } else {
                     ball.ResetToPaddle(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().y);
+                    extraBalls.clear();
                     state = GameState::Ready;
                 }
             }
@@ -374,7 +525,16 @@ void Game::Draw() {
 
     for (auto& brick : bricks) brick.Draw();
     paddle.Draw();
-    ball.Draw();
+
+    if (state == GameState::Ready || ball.IsLaunched()) {
+        ball.Draw();
+    }
+
+    for (auto& extraBall : extraBalls) {
+        extraBall.Draw();
+    }
+
+    particleSystem.Draw();
     DrawPowerUps();
 
     DrawChineseText("分数:", 20, 8, 24, WHITE);
@@ -393,6 +553,16 @@ void Game::Draw() {
     if (expandPaddleActive) {
         DrawChineseText("加长挡板:", 240, 35, 20, GREEN);
         DrawText(TextFormat("%.1f秒", expandPaddleTimer), 345, 37, 20, GREEN);
+    }
+
+    if (slowBallActive) {
+        DrawChineseText("减速球:", 430, 35, 20, SKYBLUE);
+        DrawText(TextFormat("%.1f秒", slowBallTimer), 515, 37, 20, SKYBLUE);
+    }
+
+    if (!extraBalls.empty()) {
+        DrawChineseText("多球:", 600, 35, 20, ORANGE);
+        DrawText(TextFormat("x%d", (int)extraBalls.size() + (ball.IsLaunched() ? 1 : 0)), 655, 37, 20, ORANGE);
     }
 
     if (state == GameState::Ready) {
