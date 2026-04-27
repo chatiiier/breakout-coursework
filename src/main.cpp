@@ -198,9 +198,27 @@ int main() {
 }
 */
 #include "Game.h"
+#include <cstdlib>
+#include <string>
 
-int main() {
-    Game game;
+int main(int argc, char** argv) {
+    NetworkRole networkRole = NetworkRole::Offline;
+    std::string remoteHost;
+    uint16_t networkPort = 12345;
+
+    for (int i = 1; i < argc; i++) {
+        std::string arg = argv[i];
+        if (arg == "--host") {
+            networkRole = NetworkRole::Host;
+        } else if (arg == "--client" && i + 1 < argc) {
+            networkRole = NetworkRole::Client;
+            remoteHost = argv[++i];
+        } else if (arg == "--port" && i + 1 < argc) {
+            networkPort = static_cast<uint16_t>(std::atoi(argv[++i]));
+        }
+    }
+
+    Game game(networkRole, remoteHost, networkPort);
     game.Run();
     return 0;
 }

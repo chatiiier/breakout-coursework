@@ -74,19 +74,25 @@ void Ball::Draw() {
     }
 }
 
-void Ball::Launch(float paddleX, float paddleWidth) {
+void Ball::Launch(float paddleX, float paddleWidth, float paddleY, bool launchUp) {
     if (launched) return;
 
     float angleDeg = 60.0f + (float)(rand() % 61);
     float angleRad = angleDeg * kPi / 180.0f;
 
     speed.x = maxSpeed * std::cos(angleRad);
-    speed.y = -std::fabs(maxSpeed * std::sin(angleRad));
+    
+    if (launchUp) {
+        speed.y = -std::fabs(maxSpeed * std::sin(angleRad));
+    } else {
+        speed.y = std::fabs(maxSpeed * std::sin(angleRad));
+    }
+    
     EnforceMinVertical(speed, maxSpeed, 0.45f);
 
     launched = true;
     position.x = paddleX;
-    position.y = 550 - radius - 5;
+    position.y = paddleY - (launchUp ? 1 : -1) * (radius + 5);
 }
 
 void Ball::ResetToPaddle(float paddleX, float paddleY) {
@@ -113,7 +119,7 @@ void Ball::ApplyGravity() {
     if (!launched) return;
 }
 
-void Ball::BounceEdge(int screenWidth, int screenHeight) {
+void Ball::BounceEdge(int screenWidth, int screenHeight, bool bounceTop) {
     if (!launched) return;
 
     float currentSpeed = VecLength(speed);
@@ -132,9 +138,11 @@ void Ball::BounceEdge(int screenWidth, int screenHeight) {
     }
 
     if (position.y - radius <= 5) {
-        position.y = radius + 5;
-        speed.y = std::fabs(speed.y);
-        EnforceMinVertical(speed, currentSpeed, 0.30f);
+        if (bounceTop) {
+            position.y = radius + 5;
+            speed.y = std::fabs(speed.y);
+            EnforceMinVertical(speed, currentSpeed, 0.30f);
+        }
     }
 }
 

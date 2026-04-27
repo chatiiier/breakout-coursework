@@ -1,4 +1,6 @@
-#pragma once
+#ifndef BREAKOUT_CONFIG_H
+#define BREAKOUT_CONFIG_H
+
 #include <string>
 
 struct Config {
@@ -29,3 +31,5 @@ struct Config {
 };
 
 bool LoadConfig(const std::string& filename, Config& config);
+
+#endif

@@ -102,17 +102,21 @@ bool Leaderboard::CanEnter(int score) {
 }
 
 Game::Game()
+    : Game(NetworkRole::Offline, "", 12345) {
+}
+
+Game::Game(NetworkRole networkRoleValue, const std::string& remoteHostValue, uint16_t networkPortValue)
     : screenWidth(800),
       screenHeight(600),
       fontLoaded(false),
       leaderboard("scores.txt"),
-      ball({400.0f, 530.0f}, {0.0f, 0.0f}, 10.0f),
+      ball({400.0f, 300.0f}, {0.0f, 0.0f}, 10.0f),
       paddle(340.0f, 550.0f, 120.0f, 15.0f),
+      secondPaddle(340.0f, 50.0f, 120.0f, 15.0f),
       glowSpawnAccumulator(0.0f),
-      score(0),
+      topScore(0),
+      bottomScore(0),
       lives(3),
-      winCount(0),
-      playerRank(0),
       state(GameState::Ready),
       showLeaderboard(false),
       gameTime(0.0f),
@@ -124,7 +128,13 @@ Game::Game()
       slowBallActive(false),
       slowBallTimer(0.0f),
       slowBallDuration(8.0f),
-      slowBallFactor(0.65f) {
+      slowBallFactor(0.65f),
+      networkRole(networkRoleValue),
+      remoteHost(remoteHostValue),
+      networkPort(networkPortValue),
+      networkMvpMode(networkRoleValue != NetworkRole::Offline),
+      localInputSequence(0),
+      snapshotSequence(0) {
     // 美观的渐变色方案 - 从暖色到冷色的和谐过渡
     // 第1行 (顶部) - 珊瑚红/玫瑰色
     brickColors[0] = Color{255, 107, 107, 255};   // 珊瑚红
@@ -199,202 +209,54 @@ void Game::SpawnPowerUpAt(Vector2 position) {
 }
 
 void Game::ActivatePowerUp(PowerUpType type) {
-    switch (type) {
-        case PowerUpType::ExpandPaddle:
-            paddle.SetWidth(expandedPaddleWidth);
-            expandPaddleActive = true;
-            expandPaddleTimer = expandPaddleDuration;
-            score += 50;
-            break;
-
-        case PowerUpType::SlowBall:
-            if (!slowBallActive) {
-                if (ball.IsLaunched()) {
-                    ball.SetSpeed(ScaleVector(ball.GetSpeed(), slowBallFactor));
-                }
-                for (auto& extraBall : extraBalls) {
-                    if (extraBall.IsLaunched()) {
-                        extraBall.SetSpeed(ScaleVector(extraBall.GetSpeed(), slowBallFactor));
-                    }
-                }
-            }
-            slowBallActive = true;
-            slowBallTimer = slowBallDuration;
-            score += 30;
-            break;
-
-        case PowerUpType::MultiBall: {
-            score += 40;
-
-            int totalBalls = (ball.IsLaunched() ? 1 : 0) + (int)extraBalls.size();
-            if (totalBalls >= 3) {
-                break;
-            }
-
-            Ball* sourceBall = nullptr;
-            if (ball.IsLaunched()) {
-                sourceBall = &ball;
-            } else if (!extraBalls.empty()) {
-                sourceBall = &extraBalls.front();
-            }
-
-            if (!sourceBall) {
-                break;
-            }
-
-            Vector2 sourcePos = sourceBall->GetPosition();
-            Vector2 baseSpeed = sourceBall->GetSpeed();
-
-            if (VecLength(baseSpeed) < 0.01f) {
-                break;
-            }
-
-            int ballsToAdd = std::min(2, 3 - totalBalls);
-            float spreadAngles[2] = {-18.0f, 18.0f};
-
-            for (int i = 0; i < ballsToAdd; i++) {
-                Vector2 newSpeed = RotateVector(baseSpeed, spreadAngles[i]);
-                Ball newBall(sourcePos, newSpeed, sourceBall->GetRadius());
-                newBall.Reset(sourcePos, newSpeed);
-                newBall.SetLaunched(true);
-                extraBalls.push_back(newBall);
-            }
-            break;
-        }
-    }
+    // Pong 模式下禁用 PowerUp
 }
 
 void Game::UpdatePowerUpEffects(float deltaTime) {
-    if (expandPaddleActive) {
-        expandPaddleTimer -= deltaTime;
-        if (expandPaddleTimer <= 0.0f) {
-            expandPaddleActive = false;
-            expandPaddleTimer = 0.0f;
-            paddle.SetWidth(normalPaddleWidth);
-        }
-    }
-
-    if (slowBallActive) {
-        slowBallTimer -= deltaTime;
-        if (slowBallTimer <= 0.0f) {
-            slowBallActive = false;
-            slowBallTimer = 0.0f;
-
-            if (ball.IsLaunched()) {
-                ball.SetSpeed(ScaleVector(ball.GetSpeed(), 1.0f / slowBallFactor));
-            }
-            for (auto& extraBall : extraBalls) {
-                if (extraBall.IsLaunched()) {
-                    extraBall.SetSpeed(ScaleVector(extraBall.GetSpeed(), 1.0f / slowBallFactor));
-                }
-            }
-        }
-    }
+    // Pong 模式下禁用 PowerUp
 }
 
 void Game::UpdatePowerUps(float deltaTime) {
-    glowSpawnAccumulator += deltaTime;
-    bool emitGlow = false;
-
-    if (glowSpawnAccumulator >= 0.05f) {
-        glowSpawnAccumulator = 0.0f;
-        emitGlow = true;
-    }
-
-    for (auto& powerUp : powerUps) {
-        powerUp.Update(deltaTime);
-
-        if (powerUp.IsActive() && emitGlow) {
-            particleSystem.EmitPowerUpGlow(powerUp.GetRect(), GetPowerUpColor(powerUp.GetType()));
-        }
-
-        if (powerUp.IsActive() && CheckCollisionRecs(powerUp.GetRect(), paddle.GetRect())) {
-            ActivatePowerUp(powerUp.GetType());
-            powerUp.Collect();
-        }
-    }
-
-    powerUps.erase(
-        std::remove_if(powerUps.begin(), powerUps.end(),
-            [this](const PowerUp& powerUp) {
-                return powerUp.IsOffScreen(screenHeight) || !powerUp.IsActive();
-            }),
-        powerUps.end()
-    );
+    // Pong 模式下禁用 PowerUp
 }
 
 void Game::DrawPowerUps() const {
-    for (const auto& powerUp : powerUps) {
-        powerUp.Draw();
-    }
+    // Pong 模式下禁用 PowerUp
 }
 
 void Game::UpdateBallWithWorld(Ball& currentBall) {
-    if (!currentBall.IsLaunched()) return;
+    // Pong 模式下由 Update 中直接处理
+}
 
-    currentBall.ApplyGravity();
-    currentBall.Move();
-    currentBall.BounceEdge(screenWidth, screenHeight);
-    currentBall.BouncePaddle(paddle.GetRect());
-
-    for (auto& brick : bricks) {
-        if (brick.IsActive() && currentBall.CheckBrickCollision(brick.GetRect())) {
-            Rectangle brickRect = brick.GetRect();
-
-            particleSystem.EmitBrickBreak(brickRect, GOLD);
-
-            brick.SetActive(false);
-            score += CalculateScore(config.baseScorePerBrick, gameTime);
-            winCount--;
-
-            if (rand() % 100 < 30) {
-                Vector2 spawnPos = {
-                    brickRect.x + brickRect.width / 2.0f - 12.0f,
-                    brickRect.y + brickRect.height / 2.0f - 12.0f
-                };
-                SpawnPowerUpAt(spawnPos);
-            }
-
-            break;
-        }
+void Game::InitNetworking() {
+    if (networkRole == NetworkRole::Host) {
+        networkManager.StartHost(networkPort);
+    } else if (networkRole == NetworkRole::Client) {
+        networkManager.StartClient(remoteHost, networkPort);
     }
 }
 
 void Game::ResetGame() {
-    score = 0;
-    lives = config.initialLives;
+    topScore = 0;
+    bottomScore = 0;
+    lives = 3;
     state = GameState::Ready;
     showLeaderboard = false;
     gameTime = 0.0f;
-    playerRank = 0;
 
-    expandPaddleActive = false;
-    expandPaddleTimer = 0.0f;
-    paddle.SetWidth(normalPaddleWidth);
+    // Pong 模式：初始化上下两个挡板（screenHeight = 600）
+    paddle.SetX(340.0f);      // 下方挡板
+    paddle.SetY(550.0f);
+    secondPaddle.SetX(340.0f); // 上方挡板
+    secondPaddle.SetY(50.0f);
 
-    slowBallActive = false;
-    slowBallTimer = 0.0f;
-
-    ball.ResetToPaddle(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().y);
-    extraBalls.clear();
+    // 初始化球在中心
+    ball.ResetToPaddle(400.0f, 300.0f);
+    
+    // 清理各种列表（禁用 bricks、powerUps、extraBalls）
+    bricks.clear();
     powerUps.clear();
     particleSystem.Clear();
-    glowSpawnAccumulator = 0.0f;
-    bricks.clear();
-
-    for (int row = 0; row < config.brickRows; row++) {
-        for (int col = 0; col < config.brickCols; col++) {
-            bricks.emplace_back(
-                config.brickStartX + col * config.brickSpacingX,
-                config.brickStartY + row * config.brickSpacingY,
-                config.brickWidth,
-                config.brickHeight,
-                brickColors[row]
-            );
-        }
-    }
-
-    winCount = (int)bricks.size();
 }
 
 void Game::Init() {
@@ -410,43 +272,128 @@ void Game::Init() {
     InitChineseFont();
 
     paddle.SetScreenWidth(screenWidth);
+    secondPaddle.SetScreenWidth(screenWidth);
     normalPaddleWidth = paddle.GetWidth();
     expandedPaddleWidth = normalPaddleWidth * 1.5f;
 
     ResetGame();
+    InitNetworking();
+}
+
+void Game::PollNetwork() {
+    std::vector<NetworkEvent> events;
+    networkManager.Service(events);
+
+    for (const auto& event : events) {
+        if (networkRole == NetworkRole::Host && event.type == NetworkEvent::Type::InputReceived) {
+            remoteInput = event.input;
+        } else if (networkRole == NetworkRole::Client && event.type == NetworkEvent::Type::SnapshotReceived) {
+            ApplySnapshot(event.snapshot);
+        } else if (event.type == NetworkEvent::Type::Disconnected) {
+            remoteInput = InputState{};
+        }
+    }
+}
+
+InputState Game::BuildLocalInput() {
+    InputState input;
+    input.sequence = ++localInputSequence;
+    if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)) {
+        input.moveAxis -= 1.0f;
+    }
+    if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) {
+        input.moveAxis += 1.0f;
+    }
+    input.launchPressed = IsKeyPressed(KEY_SPACE) ? 1 : 0;
+    input.pausePressed = IsKeyPressed(KEY_P) ? 1 : 0;
+    input.restartPressed = IsKeyPressed(KEY_R) ? 1 : 0;
+    return input;
+}
+
+void Game::ApplyInputToPaddle(const InputState& input, Paddle& targetPaddle, float speed) {
+    if (input.moveAxis < -0.1f) {
+        targetPaddle.MoveLeft(speed);
+    } else if (input.moveAxis > 0.1f) {
+        targetPaddle.MoveRight(speed);
+    }
+}
+
+void Game::SendSnapshot() {
+    if (networkRole != NetworkRole::Host || !networkManager.IsConnected()) {
+        return;
+    }
+
+    GameSnapshot snapshot;
+    snapshot.snapshotId = ++snapshotSequence;
+    snapshot.gameState = static_cast<uint8_t>(state);
+    snapshot.topScore = topScore;
+    snapshot.bottomScore = bottomScore;
+    snapshot.paddleTopX = secondPaddle.GetRect().x;    // 上方挡板
+    snapshot.paddleBottomX = paddle.GetRect().x;       // 下方挡板
+    snapshot.ballX = ball.GetPosition().x;
+    snapshot.ballY = ball.GetPosition().y;
+    snapshot.ballSpeedX = ball.GetSpeed().x;
+    snapshot.ballSpeedY = ball.GetSpeed().y;
+    snapshot.ballLaunched = ball.IsLaunched() ? 1 : 0;
+
+    networkManager.SendSnapshot(snapshot);
+}
+
+void Game::ApplySnapshot(const GameSnapshot& snapshot) {
+    state = static_cast<GameState>(snapshot.gameState);
+    topScore = snapshot.topScore;
+    bottomScore = snapshot.bottomScore;
+
+    paddle.SetX(snapshot.paddleBottomX);      // 下方挡板
+    secondPaddle.SetX(snapshot.paddleTopX);   // 上方挡板
+
+    ball.Reset({snapshot.ballX, snapshot.ballY}, {snapshot.ballSpeedX, snapshot.ballSpeedY});
+    ball.SetLaunched(snapshot.ballLaunched != 0);
 }
 
 void Game::Update() {
-    if (IsKeyPressed(KEY_R)) {
-        ResetGame();
-    }
+    PollNetwork();
 
     if (IsKeyPressed(KEY_L)) {
         showLeaderboard = !showLeaderboard;
     }
 
-    switch (state) {
-        case GameState::Ready:
-            if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)) paddle.MoveLeft(18.0f);
-            if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) paddle.MoveRight(18.0f);
+    InputState localInput = BuildLocalInput();
 
+    if (networkRole == NetworkRole::Client) {
+        networkManager.SendInputState(localInput);
+        PollNetwork();
+        return;
+    }
+
+    // Host 处理重新开始
+    if (localInput.restartPressed || (networkRole == NetworkRole::Host && remoteInput.restartPressed)) {
+        ResetGame();
+    }
+
+    switch (state) {
+        case GameState::Ready: {
+            // 上下两个挡板都可以移动
+            ApplyInputToPaddle(localInput, paddle, 18.0f);  // 下方挡板
+            if (networkRole == NetworkRole::Host) {
+                ApplyInputToPaddle(remoteInput, secondPaddle, 18.0f);  // 上方挡板
+            }
+
+            // 球停留在下方挡板上
             ball.ResetToPaddle(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().y);
 
-            UpdatePowerUps(GetFrameTime());
-            UpdatePowerUpEffects(GetFrameTime());
             particleSystem.Update(GetFrameTime());
 
-            if (IsKeyPressed(KEY_SPACE)) {
-                ball.Launch(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().width);
-                if (slowBallActive) {
-                    ball.SetSpeed(ScaleVector(ball.GetSpeed(), slowBallFactor));
-                }
+            // 按空格从下方挡板发射球
+            if (localInput.launchPressed || (networkRole == NetworkRole::Host && remoteInput.launchPressed)) {
+                ball.Launch(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().width, paddle.GetRect().y, false);
                 state = GameState::Playing;
             }
             break;
+        }
 
         case GameState::Playing: {
-            if (IsKeyPressed(KEY_P)) {
+            if (localInput.pausePressed || (networkRole == NetworkRole::Host && remoteInput.pausePressed)) {
                 state = GameState::Paused;
                 break;
             }
@@ -454,61 +401,52 @@ void Game::Update() {
             float deltaTime = GetFrameTime();
             gameTime += deltaTime;
 
-            UpdatePowerUps(deltaTime);
-            UpdatePowerUpEffects(deltaTime);
             particleSystem.Update(deltaTime);
 
-            float currentSpeed = (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) ? 28.0f : 18.0f;
-
-            if (IsKeyDown(KEY_LEFT) || IsKeyDown(KEY_A)) paddle.MoveLeft(currentSpeed);
-            if (IsKeyDown(KEY_RIGHT) || IsKeyDown(KEY_D)) paddle.MoveRight(currentSpeed);
-
-            UpdateBallWithWorld(ball);
-            for (auto& extraBall : extraBalls) {
-                UpdateBallWithWorld(extraBall);
+            // 上下两个挡板都可以移动
+            ApplyInputToPaddle(localInput, paddle, 18.0f);  // 下方挡板
+            if (networkRole == NetworkRole::Host) {
+                ApplyInputToPaddle(remoteInput, secondPaddle, 18.0f);  // 上方挡板
             }
 
-            if (ball.IsLaunched() && ball.GetPosition().y > screenHeight + 50) {
-                ball.SetLaunched(false);
-            }
+            // Host 更新球的物理
+            if (networkRole == NetworkRole::Host) {
+                if (ball.IsLaunched()) {
+                    ball.Move();
+                    // BounceEdge 中 bounceTop=false 表示上边界漏球不反弹
+                    ball.BounceEdge(screenWidth, screenHeight, false);
+                    
+                    // 检查与下方挡板的碰撞
+                    ball.BouncePaddle(paddle.GetRect());
+                    
+                    // 检查与上方挡板的碰撞
+                    ball.BouncePaddle(secondPaddle.GetRect());
 
-            extraBalls.erase(
-                std::remove_if(extraBalls.begin(), extraBalls.end(),
-                    [this](Ball& extraBall) {
-                        return !extraBall.IsLaunched() || extraBall.GetPosition().y > screenHeight + 50;
-                    }),
-                extraBalls.end()
-            );
-
-            if (winCount <= 0) {
-                state = GameState::Victory;
-                if (leaderboard.CanEnter(score)) {
-                    playerRank = leaderboard.AddScore("Player", score);
-                }
-                break;
-            }
-
-            if (!ball.IsLaunched() && extraBalls.empty()) {
-                lives--;
-                score -= 50;
-                if (score < 0) score = 0;
-
-                if (lives <= 0) {
-                    state = GameState::GameOver;
-                    if (leaderboard.CanEnter(score)) {
-                        playerRank = leaderboard.AddScore("Player", score);
+                    // 检查上方漏球（球进入上方禁区）
+                    if (ball.GetPosition().y < 0) {
+                        bottomScore++;  // 下方得分
+                        ball.SetLaunched(false);
+                        state = GameState::Ready;
                     }
-                } else {
-                    ball.ResetToPaddle(paddle.GetRect().x + paddle.GetRect().width / 2, paddle.GetRect().y);
-                    extraBalls.clear();
-                    state = GameState::Ready;
+                    // 检查下方漏球（球进入下方禁区）
+                    else if (ball.GetPosition().y > screenHeight) {
+                        topScore++;  // 上方得分
+                        ball.SetLaunched(false);
+                        state = GameState::Ready;
+                    }
                 }
+            }
+
+            // 检查游戏是否结束（某一方得分达到 11 或相差达到 2）
+            if (topScore >= 11 || bottomScore >= 11 ||
+                std::abs(topScore - bottomScore) >= 2) {
+                state = GameState::Victory;
             }
             break;
         }
 
         case GameState::Paused:
-            if (IsKeyPressed(KEY_P)) {
+            if (localInput.pausePressed || (networkRole == NetworkRole::Host && remoteInput.pausePressed)) {
                 state = GameState::Playing;
             }
             break;
@@ -519,66 +457,51 @@ void Game::Update() {
         case GameState::GameOver:
             break;
     }
+
+    if (networkRole == NetworkRole::Host) {
+        SendSnapshot();
+    }
 }
 
 void Game::Draw() {
     BeginDrawing();
     ClearBackground(Color{30, 30, 40, 255});
 
+    // 绘制边界
     DrawRectangle(0, 0, 5, screenHeight, GRAY);
     DrawRectangle(screenWidth - 5, 0, 5, screenHeight, GRAY);
     DrawRectangle(0, 0, screenWidth, 5, GRAY);
+    DrawRectangle(0, screenHeight - 5, screenWidth, 5, GRAY);
 
-    for (auto& brick : bricks) brick.Draw();
+    // 绘制中线
+    for (int y = 0; y < screenHeight; y += 10) {
+        DrawRectangle(screenWidth / 2 - 2, y, 4, 8, Fade(WHITE, 0.3f));
+    }
+
+    // 绘制挡板和球
     paddle.Draw();
+    secondPaddle.Draw();
 
     if (state == GameState::Ready || ball.IsLaunched()) {
         ball.Draw();
     }
 
-    for (auto& extraBall : extraBalls) {
-        extraBall.Draw();
-    }
+    // Pong 模式：显示上下得分
+    DrawChineseText("上方:", 20, 8, 24, WHITE);
+    DrawText(TextFormat("%d", topScore), 100, 10, 24, YELLOW);
 
-    particleSystem.Draw();
-    DrawPowerUps();
-
-    DrawChineseText("分数:", 20, 8, 24, WHITE);
-    DrawText(TextFormat("%d", score), 80, 10, 24, YELLOW);
-
-    DrawChineseText("生命:", 650, 8, 24, WHITE);
-    DrawText(TextFormat("%d", lives), 710, 10, 24, lives > 1 ? GREEN : RED);
-
-    DrawChineseText("时间:", 20, 35, 20, Fade(WHITE, 0.8f));
-    DrawText(TextFormat("%.1f秒", gameTime), 75, 37, 20, Fade(WHITE, 0.8f));
-
-    float currentMultiplier = 5.0f - gameTime * 0.05f;
-    if (currentMultiplier < 1.0f) currentMultiplier = 1.0f;
-    DrawText(TextFormat("x%.1f", currentMultiplier), 140, 37, 20, currentMultiplier > 2.0f ? GREEN : Fade(WHITE, 0.5f));
-
-    if (expandPaddleActive) {
-        DrawChineseText("加长挡板:", 240, 35, 20, GREEN);
-        DrawText(TextFormat("%.1f秒", expandPaddleTimer), 345, 37, 20, GREEN);
-    }
-
-    if (slowBallActive) {
-        DrawChineseText("减速球:", 430, 35, 20, SKYBLUE);
-        DrawText(TextFormat("%.1f秒", slowBallTimer), 515, 37, 20, SKYBLUE);
-    }
-
-    if (!extraBalls.empty()) {
-        DrawChineseText("多球:", 600, 35, 20, ORANGE);
-        DrawText(TextFormat("x%d", (int)extraBalls.size() + (ball.IsLaunched() ? 1 : 0)), 655, 37, 20, ORANGE);
-    }
+    DrawChineseText("下方:", 700, 8, 24, WHITE);
+    DrawText(TextFormat("%d", bottomScore), 770, 10, 24, YELLOW);
 
     if (state == GameState::Ready) {
-        DrawChineseTextCentered("按空格发射", 55, 20, YELLOW);
+        DrawChineseTextCentered("按空格发射", 300, 20, YELLOW);
     }
 
-    DrawChineseText("P-暂停 R-重开 L-排行", 280, 12, 18, Fade(WHITE, 0.6f));
+    DrawChineseText("P-暂停 R-重开", 300, 12, 18, Fade(WHITE, 0.6f));
 
-    if (IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT)) {
-        DrawText(">>> BOOST <<<", 350, 575, 18, YELLOW);
+    if (networkMvpMode) {
+        std::string roleText = "NET " + NetProtocol::RoleToString(networkRole) + " | " + networkManager.GetStatusText();
+        DrawText(roleText.c_str(), 20, screenHeight - 24, 18, Fade(WHITE, 0.75f));
     }
 
     if (state == GameState::Paused) {
@@ -587,56 +510,17 @@ void Game::Draw() {
         DrawChineseTextCentered("按 P 继续", screenHeight / 2 + 30, 24, WHITE);
     }
 
-    if (state == GameState::Victory || state == GameState::GameOver) {
+    if (state == GameState::Victory) {
         DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.85f));
-        if (state == GameState::Victory) {
-            DrawChineseTextCentered("胜利!", screenHeight / 2 - 80, 48, GREEN);
-            DrawText(TextFormat("FINAL SCORE: %d", score), screenWidth / 2 - 100, screenHeight / 2 - 30, 28, YELLOW);
+        
+        if (topScore > bottomScore) {
+            DrawChineseTextCentered("上方胜利!", screenHeight / 2 - 80, 48, GREEN);
         } else {
-            DrawChineseTextCentered("游戏结束", screenHeight / 2 - 80, 48, RED);
-            DrawText(TextFormat("SCORE: %d", score), screenWidth / 2 - 60, screenHeight / 2 - 30, 28, YELLOW);
+            DrawChineseTextCentered("下方胜利!", screenHeight / 2 - 80, 48, GREEN);
         }
-
-        if (playerRank > 0) {
-            char rankText[64];
-            sprintf(rankText, "恭喜进入排行榜第%d名!", playerRank);
-            DrawChineseTextCentered(rankText, screenHeight / 2 + 40, 24, GOLD);
-        }
-
+        
+        DrawText(TextFormat("上方: %d  下方: %d", topScore, bottomScore), screenWidth / 2 - 120, screenHeight / 2 - 30, 28, YELLOW);
         DrawChineseTextCentered("按 R 重新开始", screenHeight / 2 + 90, 24, WHITE);
-    }
-
-    if (showLeaderboard) {
-        DrawRectangle(0, 0, screenWidth, screenHeight, Fade(BLACK, 0.9f));
-        DrawChineseTextCentered("排行榜", 40, 36, GOLD);
-
-        DrawText("RANK", 150, 90, 20, Fade(WHITE, 0.6f));
-        DrawText("NAME", 250, 90, 20, Fade(WHITE, 0.6f));
-        DrawText("SCORE", 450, 90, 20, Fade(WHITE, 0.6f));
-        DrawText("DATE", 550, 90, 20, Fade(WHITE, 0.6f));
-        DrawLine(150, 115, 700, 115, Fade(WHITE, 0.3f));
-
-        for (int i = 0; i < leaderboard.GetCount() && i < 10; i++) {
-            ScoreEntry entry;
-            if (leaderboard.GetEntry(i + 1, entry)) {
-                int y = 130 + i * 35;
-                Color rowColor = (i == 0) ? GOLD : (i == 1) ? Color{192, 192, 192, 255} : (i == 2) ? Color{205, 127, 50, 255} : WHITE;
-
-                DrawText(TextFormat("#%d", i + 1), 150, y, 22, rowColor);
-                DrawText(entry.name, 250, y, 22, rowColor);
-                DrawText(TextFormat("%d", entry.score), 450, y, 22, rowColor);
-
-                char dateStr[32];
-                strftime(dateStr, sizeof(dateStr), "%m/%d", localtime(&entry.timestamp));
-                DrawText(dateStr, 550, y, 20, Fade(rowColor, 0.7f));
-            }
-        }
-
-        if (leaderboard.GetCount() == 0) {
-            DrawChineseTextCentered("暂无记录", screenHeight / 2, 24, Fade(WHITE, 0.5f));
-        }
-
-        DrawChineseTextCentered("按 L 关闭排行榜", screenHeight - 50, 20, Fade(WHITE, 0.5f));
     }
 
     EndDrawing();

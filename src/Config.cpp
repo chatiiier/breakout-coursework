@@ -1,6 +1,9 @@
 #include "Config.h"
+#include <string>
 
 bool LoadConfig(const std::string& filename, Config& config) {
+    (void)filename;
+
     config.screenWidth = 800;
     config.screenHeight = 600;
     config.targetFPS = 60;

@@ -18,4 +18,6 @@ public:
     void SetWidth(float width);
     float GetWidth() const;
     void SetScreenWidth(int width);
+    void SetX(float x);
+    void SetY(float y);
 };

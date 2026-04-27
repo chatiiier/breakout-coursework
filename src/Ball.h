@@ -20,11 +20,13 @@ public:
     void Move();
     void Draw();
     void ApplyGravity();
-    void BounceEdge(int screenWidth, int screenHeight);
+    // Pong 模式需要允许球从上边界穿出（不反弹），因此提供 bounceTop 开关
+    void BounceEdge(int screenWidth, int screenHeight, bool bounceTop = true);
     void BouncePaddle(Rectangle paddleRect);
     bool CheckBrickCollision(Rectangle brickRect);
 
-    void Launch(float paddleX, float paddleWidth);
+    // launchUp=true: 向上发射；launchUp=false: 向下发射（用于上下对抗 Pong）
+    void Launch(float paddleX, float paddleWidth, float paddleY = 550.0f, bool launchUp = true);
     void ResetToPaddle(float paddleX, float paddleY);
     void Reset(Vector2 pos, Vector2 sp);
     void AddBounceForce(float force);

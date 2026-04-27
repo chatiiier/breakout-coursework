@@ -7,7 +7,10 @@
 #include "Config.h"
 #include "PowerUp.h"
 #include "ParticleSystem.h"
+#include "NetProtocol.h"
+#include "NetworkManager.h"
 
+#include <string>
 #include <vector>
 #include <cstdio>
 #include <cstdlib>
@@ -49,15 +52,24 @@ enum class GameState {
 class Game {
 public:
     Game();
+    Game(NetworkRole networkRole = NetworkRole::Offline,
+         const std::string& remoteHost = "",
+         uint16_t networkPort = 12345);
     ~Game();
 
     void Run();
 
 private:
     void Init();
+    void InitNetworking();
     void Update();
     void Draw();
     void ResetGame();
+    void PollNetwork();
+    InputState BuildLocalInput();
+    void ApplyInputToPaddle(const InputState& input, Paddle& targetPaddle, float speed);
+    void SendSnapshot();
+    void ApplySnapshot(const GameSnapshot& snapshot);
 
     void InitChineseFont();
     void DrawChineseText(const char* text, int x, int y, int fontSize, Color color);
@@ -83,8 +95,8 @@ private:
     Leaderboard leaderboard;
 
     Ball ball;
-    std::vector<Ball> extraBalls;
-    Paddle paddle;
+    Paddle paddle;       // 下方挡板
+    Paddle secondPaddle; // 上方挡板
     std::vector<Brick> bricks;
     std::vector<PowerUp> powerUps;
 
@@ -93,10 +105,9 @@ private:
 
     Color brickColors[5];
 
-    int score;
-    int lives;
-    int winCount;
-    int playerRank;
+    int topScore;       // Pong: 上方得分
+    int bottomScore;    // Pong: 下方得分
+    int lives;          // 保留用于兼容性
 
     GameState state;
     bool showLeaderboard;
@@ -113,4 +124,13 @@ private:
     float slowBallTimer;
     float slowBallDuration;
     float slowBallFactor;
+
+    NetworkRole networkRole;
+    std::string remoteHost;
+    uint16_t networkPort;
+    bool networkMvpMode;
+    NetworkManager networkManager;
+    InputState remoteInput;
+    uint32_t localInputSequence;
+    uint32_t snapshotSequence;
 };

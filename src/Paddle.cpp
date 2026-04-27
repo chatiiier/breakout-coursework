@@ -44,3 +44,15 @@ float Paddle::GetWidth() const {
 void Paddle::SetScreenWidth(int width) {
     screenWidth = width;
 }
+
+void Paddle::SetX(float x) {
+    rect.x = x;
+    if (rect.x < 5) rect.x = 5;
+    if (rect.x + rect.width > screenWidth - 5) {
+        rect.x = screenWidth - rect.width - 5;
+    }
+}
+
+void Paddle::SetY(float y) {
+    rect.y = y;
+}

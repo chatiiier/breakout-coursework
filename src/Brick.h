@@ -11,7 +11,7 @@ private:
 public:
     Brick(float x, float y, float width, float height, Color c);
     void Draw();
-    bool IsActive() { return active; }
+    bool IsActive() const { return active; }
     void SetActive(bool a) { active = a; }
     Rectangle GetRect() { return rect; }
 };
