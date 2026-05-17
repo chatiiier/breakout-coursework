@@ -2,6 +2,7 @@
 #define BALL_H
 
 #include "raylib.h"
+#include "ResourceManager.h"
 
 class Ball {
 private:
@@ -13,12 +14,18 @@ private:
     float bounceForce;
     bool launched;
     float launchCooldown;
+    
+    // Texture-related members
+    bool useTexture;
+    Texture2D* ballTexture; // Use a pointer to avoid copying the texture
 
 public:
     Ball(Vector2 pos, Vector2 sp, float r);
+    ~Ball();
 
     void Move();
-    void Draw();
+    void Draw(); // Default draw method
+    void Draw(ResourceManager& resourceManager); // Overload for texture rendering
     void ApplyGravity();
     void BounceEdge(int screenWidth, int screenHeight);
     void BouncePaddle(Rectangle paddleRect);
@@ -35,6 +42,10 @@ public:
     void SetSpeed(Vector2 sp) { speed = sp; }
     bool IsLaunched() { return launched; }
     void SetLaunched(bool value);
+    
+    // Texture-related methods
+    void SetTexture(Texture2D* texture);
+    bool HasTexture() const { return useTexture && ballTexture != nullptr; }
 };
 
 #endif

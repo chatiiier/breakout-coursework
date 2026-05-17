@@ -1,4 +1,5 @@
 #include "Config.h"
+#include <string>
 
 bool LoadConfig(const std::string& filename, Config& config) {
     config.screenWidth = 800;
@@ -25,6 +26,9 @@ bool LoadConfig(const std::string& filename, Config& config) {
 
     config.initialLives = 3;
     config.baseScorePerBrick = 10;
+
+    config.perfTargetFPS = 60.0f;
+    config.perfWarningThreshold = 0.8f;
 
     return true;
 }
